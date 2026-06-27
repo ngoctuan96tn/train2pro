@@ -1,0 +1,270 @@
+SQL
+
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+-------
+CREATE TABLE users (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+
+    name VARCHAR(100) NOT NULL,
+    phone VARCHAR(20) UNIQUE NOT NULL,
+    email VARCHAR(100),
+    password_hash TEXT NOT NULL,
+
+    role VARCHAR(20) NOT NULL CHECK (
+        role IN ('CUSTOMER', 'WORKER', 'ADMIN')
+    ),
+
+    status VARCHAR(20) DEFAULT 'ACTIVE' CHECK (
+        status IN ('ACTIVE', 'BANNED')
+    ),
+
+    created_at TIMESTAMP DEFAULT NOW(),
+    updated_at TIMESTAMP DEFAULT NOW()
+);
+--------
+CREATE TABLE worker_profiles (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+
+    user_id UUID UNIQUE NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+
+    bio TEXT,
+    experience_years INT DEFAULT 0,
+    rating_avg DECIMAL(2,1) DEFAULT 0,
+    total_jobs INT DEFAULT 0,
+
+    is_verified BOOLEAN DEFAULT FALSE,
+    is_available BOOLEAN DEFAULT TRUE,
+
+    created_at TIMESTAMP DEFAULT NOW()
+);
+----------
+CREATE TABLE services (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+
+    name VARCHAR(100) NOT NULL,
+    description TEXT,
+
+    base_price DECIMAL(10,2) NOT NULL,
+    unit VARCHAR(20) CHECK (unit IN ('PER_HOUR', 'PER_JOB')),
+
+    is_active BOOLEAN DEFAULT TRUE
+);
+-----------
+many-to-many
+CREATE TABLE worker_skills (
+    worker_id UUID REFERENCES worker_profiles(id) ON DELETE CASCADE,
+    service_id UUID REFERENCES services(id) ON DELETE CASCADE,
+
+    price_override DECIMAL(10,2),
+
+    PRIMARY KEY (worker_id, service_id)
+);
+------------
+CREATE TABLE addresses (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+
+    user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+
+    full_address TEXT NOT NULL,
+    lat DOUBLE PRECISION,
+    lng DOUBLE PRECISION,
+
+    is_default BOOLEAN DEFAULT FALSE
+);
+--------------
+CREATE TABLE bookings (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+
+    customer_id UUID NOT NULL REFERENCES users(id),
+    worker_id UUID REFERENCES worker_profiles(id),
+    service_id UUID NOT NULL REFERENCES services(id),
+    address_id UUID REFERENCES addresses(id),
+
+    start_time TIMESTAMP NOT NULL,
+    end_time TIMESTAMP NOT NULL,
+
+    status VARCHAR(30) NOT NULL CHECK (
+        status IN (
+            'PENDING',
+            'CONFIRMED',
+            'IN_PROGRESS',
+            'COMPLETED',
+            'CANCELLED'
+        )
+    ),
+
+    price DECIMAL(10,2) NOT NULL,
+
+    note TEXT,
+
+    created_at TIMESTAMP DEFAULT NOW(),
+    updated_at TIMESTAMP DEFAULT NOW()
+);
+-----------
+ANTI DOUBLE BOOKING (VERY IMPORTANT)
+CREATE EXTENSION IF NOT EXISTS btree_gist;
+----
+ALTER TABLE bookings
+ADD CONSTRAINT no_overlapping_bookings
+EXCLUDE USING GIST (
+    worker_id WITH =,
+    tsrange(start_time, end_time) WITH &&
+);
+------
+
+PAYMENT
+CREATE TABLE payments (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+
+    booking_id UUID NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+
+    amount DECIMAL(10,2) NOT NULL,
+
+    method VARCHAR(20) CHECK (
+        method IN ('CASH', 'CARD', 'WALLET')
+    ),
+
+    status VARCHAR(20) CHECK (
+        status IN ('PENDING', 'PAID', 'REFUNDED')
+    ) DEFAULT 'PENDING',
+
+    transaction_ref VARCHAR(100),
+
+    created_at TIMESTAMP DEFAULT NOW()
+);
+-----------
+REVIEW
+CREATE TABLE reviews (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+
+    booking_id UUID UNIQUE NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+
+    customer_id UUID REFERENCES users(id),
+    worker_id UUID REFERENCES worker_profiles(id),
+
+    rating INT CHECK (rating BETWEEN 1 AND 5),
+    comment TEXT,
+
+    created_at TIMESTAMP DEFAULT NOW()
+);
+------
+NOTI
+CREATE TABLE notifications (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+
+    user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+
+    type VARCHAR(50) NOT NULL,
+
+    content TEXT NOT NULL,
+
+    is_read BOOLEAN DEFAULT FALSE,
+
+    created_at TIMESTAMP DEFAULT NOW()
+);
+----------
+CREATE TABLE worker_availability (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+
+    worker_id UUID REFERENCES worker_profiles(id) ON DELETE CASCADE,
+
+    day_of_week INT CHECK (day_of_week BETWEEN 0 AND 6),
+
+    start_time TIME NOT NULL,
+    end_time TIME NOT NULL
+);
+----------
+
+==================================
+✔ User system (role-based)
+✔ Worker system
+✔ Service catalog
+✔ Booking core (with anti-conflict)
+✔ Payment system
+✔ Review system
+✔ Notification system
+✔ Availability system
+
+
+
+
+
+
+
+
+
+
+
+
+src/main/java/com/homecare
+
+├── HomeCareApplication.java
+│
+├── common
+│   ├── exception
+│   ├── config
+│   ├── security
+│   ├── util
+│   ├── constant
+│   └── response
+│
+├── auth
+│   ├── controller
+│   ├── service
+│   ├── dto
+│   └── mapper
+│
+├── user
+│   ├── controller
+│   ├── service
+│   ├── repository
+│   ├── entity
+│   ├── dto
+│   └── mapper
+│
+├── worker
+│   ├── controller
+│   ├── service
+│   ├── repository
+│   ├── entity
+│   ├── dto
+│   └── mapper
+│
+├── servicecatalog
+│   ├── controller
+│   ├── service
+│   ├── repository
+│   ├── entity
+│   └── dto
+│
+├── booking
+│   ├── controller
+│   ├── service
+│   ├── repository
+│   ├── entity
+│   ├── dto
+│   ├── event
+│   └── mapper
+│
+├── payment
+│   ├── controller
+│   ├── service
+│   ├── repository
+│   ├── entity
+│   └── dto
+│
+├── review
+│   ├── controller
+│   ├── service
+│   ├── repository
+│   ├── entity
+│   └── dto
+│
+├── notification
+│   ├── service
+│   ├── event
+│   └── listener
+│
+└── admin
+    ├── controller
+    └── service
